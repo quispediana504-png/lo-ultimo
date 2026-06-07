@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Escáner QR Pro - Registro de Datos</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/html5-qrcode"></script>
+</head>
+<body class="bg-gray-900 text-gray-100 font-sans min-h-screen flex flex-col">
+
+    <header class="bg-gray-800 border-b border-gray-700 p-4 shadow-md">
+        <div class="container mx-auto flex justify-between items-center">
+            <h1 class="text-xl font-bold text-cyan-400 flex items-center gap-2">
+                📷 Escáner QR Historial
+            </h1>
+            <button onclick="limpiarHistorial()" class="text-xs bg-red-950/60 hover:bg-red-900 text-red-400 border border-red-800 px-3 py-1.5 rounded transition">
+                🗑️ Limpiar Historial
+            </button>
+        </div>
+    </header>
+
+    <main class="container mx-auto p-4 flex-grow grid grid-cols-1 md:grid-cols-2 gap-6">
+        
+        <div class="flex flex-col justify-between bg-gray-800 p-6 rounded-xl border border-gray-700 shadow-xl h-fit">
+            <div>
+                <h2 class="text-lg font-semibold text-gray-200 mb-2">Escanear Código QR</h2>
+                <p class="text-xs text-gray-400 mb-4">Presiona el botón para activar la cámara trasera o frontal de tu dispositivo móvil.</p>
+                
+                <div id="lector-qr" class="w-full bg-gray-900 rounded-lg overflow-hidden border border-gray-700 mx-auto" style="max-width: 400px; min-height: 250px;"></div>
+            </div>
+            
+            <div class="grid grid-cols-2 gap-3 mt-4">
+                <button onclick="encenderCamara()" class="bg-cyan-600 hover:bg-cyan-500 text-white font-medium py-3 px-4 rounded-lg transition shadow-lg shadow-cyan-900/20">
+                    🔋 Activar Cámara
+                </button>
+                <button onclick="apagarCamara()" class="bg-gray-700 hover:bg-gray-600 text-gray-300 font-medium py-3 px-4 rounded-lg transition">
+                    🛑 Apagar
+                </button>
+            </div>
+        </div>
+
+        <div class="bg-gray-800 p-6 rounded-xl border border-gray-700 shadow-xl flex flex-col h-[500px]">
+            <h2 class="text-lg font-semibold text-gray-200 mb-4 flex items-center justify-between">
+                <span>📋 Registros Almacenados</span>
+                <span id="contador-registros" class="text-xs bg-cyan-950 text-cyan-400 border border-cyan-800 px-2 py-0.5 rounded-full font-mono">0</span>
+            </h2>
+            
+            <div id="lista-registros" class="overflow-y-auto flex-grow space-y-3 pr-1 text-sm">
+                </div>
+        </div>
+
+    </main>
+
+    <footer class="bg-gray-800 text-center py-3 text-xs text-gray-500 border-t border-gray-700">
+        Local Storage Activo • Datos guardados localmente en el dispositivo
+    </footer>
+
+    <script>
+        let html5QrCode;
+        let historialEscaneos = JSON.parse(localStorage.getItem('historial_qr')) || [];
+
+        // --- Instanciar o encender la cámara ---
+        function encenderCamara() {
+            if (!html5QrCode) {
+                html5QrCode = new Html5Qrcode("lector-qr");
+            }
+            
+            // Configuración del escáner
+            const configuracion = { 
+                fps: 15,                  // Cuadros por segundo a procesar
+                qrbox: { width: 230, height: 230 } // Cuadro guía en pantalla
+            };
+            
+            // "environment" Prioriza la cámara trasera en móviles. Usa "user" para la frontal.
+            html5QrCode.start(
+                { facingMode: "environment" }, 
+                configuracion,
+                onQrValidocetado,
+                onQrError
+            ).catch(err => {
+                alert("Error al acceder a la cámara. Asegúrate de dar los permisos correspondientes.");
+                console.error(err);
+            });
+        }
+
+        // --- Apagar la cámara si está activa ---
+        function apagarCamara() {
+            if (html5QrCode && html5QrCode.isScanning) {
+                html5QrCode.stop().then(() => {
+                    document.getElementById("lector-qr").innerHTML = ""; // Limpia la interfaz
+                }).catch(err => console.error("Error al detener cámara:", err));
+            }
+        }
+
+        // --- Acción ejecutada cuando se detecta un QR con éxito ---
+        function onQrValidocetado(textoDecodificado) {
+            // Detener la cámara momentáneamente para evitar lecturas duplicadas masivas en el mismo segundo
+            apagarCamara();
+
+            // Capturar estampa de tiempo local
+            const ahora = new Date();
+            const fecha = ahora.toLocaleDateString();
+            const hora = ahora.toLocaleTimeString();
+
+            // Crear el objeto del nuevo registro
+            const nuevoRegistro = {
+                id: Date.now(),
+                contenido: textoDecodificado,
+                fecha: fecha,
+                hora: hora
+            };
+
+            // Almacenar en memoria y persistir en localStorage
+            historialEscaneos.unshift(nuevoRegistro); // Agrega al inicio para verlo primero
+            localStorage.setItem('historial_qr', JSON.stringify(historialEscaneos));
+
+            // Actualizar la interfaz de usuario
+            renderizarHistorial();
+
+            // Pequeña alerta nativa de confirmación (puedes reactivar la cámara después si lo deseas)
+            alert(`¡Código QR Detectado!\n\nContenido: ${textoDecodificado}`);
+        }
+
+        // --- Manejador de escaneo continuo (silenciado para no saturar consola) ---
+        function onQrError(errorMessage) {
+            // Esta función corre en bucle buscando códigos QR en los fotogramas de la cámara.
+        }
+
+        // --- Renderizar la lista de registros en pantalla ---
+        function renderizarHistorial() {
+            const contenedor = document.getElementById("lista-registros");
+            const contador = document.getElementById("contador-registros");
+            
+            contenedor.innerHTML = "";
+            contador.innerText = historialEscaneos.length;
+
+            if (historialEscaneos.length === 0) {
+                contenedor.innerHTML = `
+                    <div class="text-center py-12 text-gray-500 italic">
+                        No hay códigos QR guardados todavía. ¡Activa la cámara y escanea uno!
+                    </div>
+                `;
+                return;
+            }
+
+            historialEscaneos.forEach(item => {
+                const div = document.createElement("div");
+                div.className = "bg-gray-950 p-3.5 rounded-lg border border-gray-700 flex flex-col gap-1 hover:border-cyan-800 transition";
+                div.innerHTML = `
+                    <div class="flex justify-between items-center text-xs text-cyan-400 font-mono font-bold">
+                        <span>📅 ${item.fecha}</span>
+                        <span>⏰ ${item.hora}</span>
+                    </div>
+                    <div class="text-gray-200 mt-1 break-all bg-gray-900 p-2 rounded border border-gray-800 font-mono text-xs selection:bg-cyan-800">
+                        ${protegerTexto(item.contenido)}
+                    </div>
+                `;
+                contenedor.appendChild(div);
+            });
+        }
+
+        // Evita inyecciones de código malicioso mediante el texto del QR
+        function protegerTexto(texto) {
+            return texto.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+        }
+
+        // --- Eliminar todos los registros del almacenamiento ---
+        function limpiarHistorial() {
+            if (confirm("¿Estás seguro de que deseas eliminar permanentemente todo el historial de lecturas?")) {
+                historialEscaneos = [];
+                localStorage.removeItem('historial_qr');
+                renderizarHistorial();
+            }
+        }
+
+        // Cargar el historial guardado automáticamente al abrir la página web
+        window.onload = () => {
+            renderizarHistorial();
+        };
+    </script>
+</body>
+</html>
